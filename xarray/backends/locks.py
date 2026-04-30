@@ -218,15 +218,32 @@ class CombinedLock(Lock):
         self.locks = tuple(set(locks))  # remove duplicates
 
     def acquire(self, blocking=True):
-        return all(acquire(lock, blocking=blocking) for lock in self.locks)
+        if blocking:
+            return all(acquire(lock, blocking=True) for lock in self.locks)
+        acquired: list[Lock] = []
+        for lock in self.locks:
+            if acquire(lock, blocking=False):
+                acquired.append(lock)
+            else:
+                for a in reversed(acquired):
+                    a.release()
+                return False
+        return True
 
     def release(self):
         for lock in self.locks:
             lock.release()
 
     def __enter__(self):
+        entered: list[Lock] = []
         for lock in self.locks:
-            lock.__enter__()
+            try:
+                lock.__enter__()
+                entered.append(lock)
+            except BaseException:
+                for a in reversed(entered):
+                    a.__exit__(None, None, None)
+                raise
 
     def __exit__(self, *args):
         for lock in self.locks:
